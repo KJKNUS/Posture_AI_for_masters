@@ -1,0 +1,45 @@
+# Python bytecode and test/tool caches
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Virtual environments and local configuration
+venv/
+.venv/
+env/
+.env
+.env.*
+!.env.example
+
+# Local application state
+*.db
+*.sqlite
+*.sqlite3
+
+# Training data and locally collected samples
+Blurred/
+Blurred2/
+data/X.npy
+data/y.npy
+data/live_samples/
+
+# Trained models and downloaded model assets
+models/*.keras
+models/*.h5
+models/*.task
+
+# Generated gallery previews and metadata
+static/gallery/
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Logs and temporary files
+*.log
+tmp/
+temp/

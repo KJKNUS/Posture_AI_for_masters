@@ -1,0 +1,8 @@
+{
+  "Arm Raise Correct": 0,
+  "Arm Raise Incorrect": 1,
+  "Knee Extension Correct": 2,
+  "Knee Extension Incorrect": 3,
+  "Sit To Stand Correct": 4,
+  "Sit To Stand Incorrect": 5
+}

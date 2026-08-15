@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>PostureAI — Real-time Posture Detection</title>
+  <meta name="description" content="AI-powered posture analysis for Arm Raise, Knee Extension, and Sit-to-Stand exercises. Real-time webcam feedback and video upload analysis." />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <!-- ── Animated Background ─────────────────────────────── -->
+  <div class="bg-orbs" aria-hidden="true">
+    <div class="orb orb-1"></div>
+    <div class="orb orb-2"></div>
+    <div class="orb orb-3"></div>
+  </div>
+
+  <!-- ── Header ─────────────────────────────────────────── -->
+  <header class="header">
+    <div class="header-inner">
+      <div class="logo">
+        <svg width="32" height="32" viewBox="0 0 32 32" fill="none">
+          <circle cx="16" cy="16" r="15" stroke="url(#lg1)" stroke-width="2"/>
+          <circle cx="16" cy="10" r="3" fill="url(#lg1)"/>
+          <path d="M10 18 Q16 14 22 18 L20 28 H12 Z" fill="url(#lg1)" opacity=".85"/>
+          <defs>
+            <linearGradient id="lg1" x1="0" y1="0" x2="32" y2="32" gradientUnits="userSpaceOnUse">
+              <stop stop-color="#6EE7B7"/>
+              <stop offset="1" stop-color="#3B82F6"/>
+            </linearGradient>
+          </defs>
+        </svg>
+        <span>Posture<span class="accent">AI</span></span>
+      </div>
+
+      <nav class="nav-pills">
+        <button id="nav-webcam" class="nav-pill active" onclick="switchTab('webcam')">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M2 12h3m14 0h3M12 2v3m0 14v3"/><path d="M4.93 4.93l2.12 2.12m9.9 9.9 2.12 2.12M19.07 4.93l-2.12 2.12M7.05 16.95l-2.12 2.12"/></svg>
+          Live Webcam
+        </button>
+        <button id="nav-upload" class="nav-pill" onclick="switchTab('upload')">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+          Upload Video
+        </button>
+        <button id="nav-dashboard" class="nav-pill" onclick="switchTab('dashboard')">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><line x1="3" y1="9" x2="21" y2="9"/><line x1="9" y1="21" x2="9" y2="9"/></svg>
+          Dashboard
+        </button>
+        <button id="nav-retrain" class="nav-pill" onclick="switchTab('retrain')">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.5 2v6h-6M21.34 15.57a10 10 0 1 1-.59-9.21l-3.08 3.08M12 2v10l5.88 5.88"/></svg>
+          Retrain Model
+        </button>
+        <button id="nav-gallery" class="nav-pill" onclick="switchTab('gallery')">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="18" height="18" rx="2" ry="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg>
+          Data Gallery
+        </button>
+      </nav>
+
+      <div class="patient-selector">
+        <select id="patient-select" onchange="onPatientChange(this)">
+          <option value="">Anonymous</option>
+        </select>
+        <button class="btn-icon" title="Add Patient" onclick="showAddPatientModal()">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        </button>
+      </div>
+
+      <div class="status-badge" id="status-badge">
+        <span class="status-dot"></span>
+        <span id="status-text">Ready</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- ── Main Content ───────────────────────────────────── -->
+  <main class="main">
+
+    <!-- ══ TAB: WEBCAM ══════════════════════════════════════ -->
+    <section id="tab-webcam" class="tab-content active">
+      <div class="page-title">
+        <h1>Real-time Posture Analysis</h1>
+        <p>Position yourself so your full body is visible. The AI needs ~30 frames to make a prediction.</p>
+      </div>
+
+      <div class="webcam-layout">
+
+        <!-- Feed + Controls -->
+        <div class="feed-card glass-card">
+          <div class="feed-header">
+            <div class="feed-title">
+              <span class="pulse-dot"></span>
+              Live Feed
+            </div>
+            <div class="feed-controls">
+              <button id="btn-start" class="btn btn-primary" onclick="startWebcam()">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5v14l11-7z"/></svg>
+                Start Camera
+              </button>
+              <button id="btn-stop" class="btn btn-ghost" onclick="stopWebcam()" disabled>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="1"/></svg>
+                Stop
+              </button>
+            </div>
+          </div>
+
+          <div class="video-wrapper">
+            <video id="webcam-video" autoplay muted playsinline></video>
+            <canvas id="webcam-canvas" class="overlay-canvas"></canvas>
+            
+            <div class="confirm-overlay">
+               <button class="btn btn-success btn-sm" onclick="collectSample('Correct')" title="Save as Correct Example">✓ Correct</button>
+               <button class="btn btn-danger btn-sm" onclick="collectSample('Incorrect')" title="Save as Incorrect Example">✗ Incorrect</button>
+            </div>
+
+            <div id="video-placeholder" class="video-placeholder">
+              <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" opacity=".4"><path d="M15 10l4.553-2.069A1 1 0 0 1 21 8.82v6.36a1 1 0 0 1-1.447.89L15 14M3 8a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8Z"/></svg>
+              <p>Camera not started</p>
+            </div>
+            <!-- Frame counter overlay -->
+            <div id="frame-counter" class="frame-counter" style="display:none">
+              <div class="fc-fill-wrap"><div class="fc-fill" id="fc-fill"></div></div>
+              <span id="fc-label">0 / 30 frames</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Result Panel -->
+        <div class="result-panel">
+
+          <!-- Prediction Badge -->
+          <div id="pred-card" class="pred-card glass-card" data-state="waiting">
+            <div class="pred-icon">
+              <svg id="pred-icon-wait" width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
+              <svg id="pred-icon-good" class="hidden" width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+              <svg id="pred-icon-bad" class="hidden" width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>
+            </div>
+            <div class="pred-label" id="pred-label">Collecting frames…</div>
+            <div class="pred-sublabel" id="pred-sublabel">Stand in frame to begin</div>
+            <div class="confidence-bar-wrap" id="conf-bar-wrap" style="display:none">
+              <div class="confidence-bar">
+                <div class="confidence-fill" id="conf-fill"></div>
+              </div>
+              <span class="conf-pct" id="conf-pct">0%</span>
+            </div>
+          </div>
+
+          <!-- Class probabilities -->
+          <div class="probs-card glass-card" id="probs-card">
+            <div class="probs-title">Class Probabilities</div>
+            <div id="probs-list" class="probs-list">
+              {% for name in class_names %}
+              <div class="prob-row" id="prob-row-{{ loop.index0 }}">
+                <span class="prob-name">{{ name }}</span>
+                <div class="prob-bar-wrap">
+                  <div class="prob-bar-fill" id="prob-bar-{{ loop.index0 }}" style="width:0%"></div>
+                </div>
+                <span class="prob-pct" id="prob-pct-{{ loop.index0 }}">0%</span>
+              </div>
+              {% endfor %}
+            </div>
+          </div>
+
+          <!-- Tips -->
+          <div class="tips-card glass-card">
+            <div class="tips-title">💡 Tips for better results</div>
+            <ul class="tips-list">
+              <li>Ensure your full body is in frame</li>
+              <li>Use good lighting (avoid backlight)</li>
+              <li>Keep background simple if possible</li>
+              <li>Perform the exercise at a steady pace</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ══ TAB: UPLOAD ══════════════════════════════════════ -->
+    <section id="tab-upload" class="tab-content">
+      <div class="page-title">
+        <h1>Video Upload Analysis</h1>
+        <p>Upload a recorded exercise video to analyze the posture quality.</p>
+      </div>
+
+      <div class="upload-layout">
+
+        <!-- Dropzone -->
+        <div class="upload-card glass-card">
+          <div id="dropzone" class="dropzone" onclick="document.getElementById('file-input').click()"
+               ondragover="onDragOver(event)" ondragleave="onDragLeave(event)" ondrop="onDrop(event)">
+            <div class="dz-icon">
+              <svg width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+            </div>
+            <div class="dz-text">
+              <strong>Drop a video here</strong>
+              <span>or click to browse</span>
+              <small>Supports MP4, MOV, AVI (max 200 MB)</small>
+            </div>
+          </div>
+          <input type="file" id="file-input" accept="video/*" style="display:none" onchange="onFileSelected(event)" />
+
+          <!-- Progress -->
+          <div id="upload-progress" class="upload-progress" style="display:none">
+            <div class="up-spinner"></div>
+            <span id="up-status">Analyzing video…</span>
+          </div>
+
+          <!-- Video preview -->
+          <video id="upload-preview" class="upload-preview" controls style="display:none"></video>
+        </div>
+
+        <!-- Upload Results -->
+        <div id="upload-result" class="upload-result-panel" style="display:none">
+
+          <!-- Main verdict -->
+          <div id="verdict-card" class="pred-card glass-card">
+            <div class="pred-icon">
+              <svg id="v-icon-good" class="hidden" width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+              <svg id="v-icon-bad" class="hidden" width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>
+            </div>
+            <div class="pred-label" id="v-label">—</div>
+            <div class="pred-sublabel" id="v-sublabel">—</div>
+            <div class="confidence-bar-wrap">
+              <div class="confidence-bar">
+                <div class="confidence-fill" id="v-conf-fill"></div>
+              </div>
+              <span class="conf-pct" id="v-conf-pct">0%</span>
+            </div>
+          </div>
+
+          <!-- Upload class probs -->
+          <div class="probs-card glass-card">
+            <div class="probs-title">Class Probabilities</div>
+            <div id="v-probs-list" class="probs-list"></div>
+          </div>
+
+          <!-- Frame carousel -->
+          <div class="frames-card glass-card">
+            <div class="probs-title">Sampled Frames</div>
+            <div id="frames-strip" class="frames-strip"></div>
+          </div>
+        </div>
+
+      </div>
+    </section>
+
+    <!-- ══ TAB: DASHBOARD ════════════════════════════════════ -->
+    <section id="tab-dashboard" class="tab-content">
+      <div class="page-title">
+        <h1>Dashboard</h1>
+        <p>Review patient sessions and global statistics.</p>
+      </div>
+
+      <div class="stats-grid">
+        <div class="stat-card glass-card">
+          <div class="stat-label">Total Sessions</div>
+          <div class="stat-value gradient-accent" id="stat-sessions">0</div>
+        </div>
+        <div class="stat-card glass-card">
+          <div class="stat-label">Correct Posture Rate</div>
+          <div class="stat-value gradient-correct" id="stat-correct">0%</div>
+        </div>
+        <div class="stat-card glass-card">
+          <div class="stat-label">Total Predictions</div>
+          <div class="stat-value gradient-warn" id="stat-predictions">0</div>
+        </div>
+        <div class="stat-card glass-card">
+          <div class="stat-label">Live Samples Collected</div>
+          <div class="stat-value gradient-incorrect" id="stat-samples">0</div>
+        </div>
+      </div>
+
+      <div class="history-card glass-card">
+        <div class="history-header">
+          <h3>Recent Sessions</h3>
+          <button class="btn btn-ghost btn-sm" onclick="loadDashboard()">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 2v6h-6M3 12a9 9 0 0 1 15-6.7L21 8M3 22v-6h6M21 12a9 9 0 0 1-15 6.7L3 16"/></svg>
+            Refresh
+          </button>
+        </div>
+        <div style="overflow-x: auto;">
+          <table class="history-table">
+            <thead>
+              <tr>
+                <th>Date & Time</th>
+                <th>Patient</th>
+                <th>Exercise</th>
+                <th>Result</th>
+                <th>Confidence</th>
+                <th>Mode</th>
+              </tr>
+            </thead>
+            <tbody id="history-tbody">
+              <tr>
+                <td colspan="6" class="text-center" style="padding:2rem;color:var(--text-muted)">Loading history...</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ══ TAB: RETRAIN ══════════════════════════════════════ -->
+    <section id="tab-retrain" class="tab-content">
+      <div class="page-title">
+        <h1>Model Retraining</h1>
+        <p>Enhance the AI's accuracy by retraining it on newly collected live samples.</p>
+      </div>
+
+      <div class="retrain-layout">
+        <div class="retrain-card glass-card">
+          <h3 class="retrain-title">Available Data Pool</h3>
+          <p class="retrain-desc">Live samples are collected when you click the "✓ Correct" or "✗ Incorrect" buttons during a webcam session.</p>
+          
+          <div class="sample-counter mt-2">
+            <span class="sample-count gradient-accent" id="live-sample-count">0</span>
+            <span class="sample-suffix">Live Samples</span>
+          </div>
+          <div class="sample-counter">
+            <span class="sample-count" id="original-sample-count" style="font-size:1.5rem">0</span>
+            <span class="sample-suffix">Original Dataset Samples</span>
+          </div>
+
+          <div class="mt-3">
+            <button id="btn-retrain" class="btn btn-primary" onclick="triggerRetrain()" style="width:100%; justify-content:center">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M23 4v6h-6M1 20v-6h6"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+              Retrain Model
+            </button>
+          </div>
+        </div>
+
+        <div class="retrain-card glass-card">
+          <h3 class="retrain-title">Training Status</h3>
+          <p class="retrain-desc">Live training logs and metrics will appear here.</p>
+          
+          <div id="retrain-log" class="retrain-log">
+            No active training runs.
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ══ TAB: GALLERY ══════════════════════════════════════ -->
+    <section id="tab-gallery" class="tab-content">
+      <div class="page-title">
+        <h1>Data Gallery</h1>
+        <p>Browse through the sampled training images overlaid with AI-detected skeletons.</p>
+      </div>
+      
+      <div id="gallery-container">
+        <div class="text-center" style="padding: 3rem; color: var(--text-muted);">
+          Loading gallery images...
+        </div>
+      </div>
+    </section>
+
+  </main>
+  
+  <!-- Image Modal -->
+  <div id="image-modal-overlay" class="image-modal-overlay hidden" onclick="closeImageModal(event)">
+    <div class="image-modal-content">
+      <img id="image-modal-img" src="" alt="Full size image">
+      <div id="image-modal-panel" class="image-modal-panel"></div>
+      <button class="image-modal-close" onclick="closeImageModal(event, true)" title="Close (Esc)">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
+    </div>
+  </div>
+
+
+  <script src="/static/main.js"></script>
+</body>
+</html>

@@ -1,0 +1,480 @@
+"""
+Phase 3: Flask Web App for Real-time Posture Detection
+Serves the web UI and provides inference endpoints.
+Integrates with SQLite backend.
+"""
+
+import os
+import json
+import base64
+import threading
+from datetime import datetime, timezone
+import numpy as np
+import cv2
+import mediapipe as mp
+import tensorflow as tf
+from flask import Flask, render_template, request, jsonify, send_from_directory
+
+from database import db, Patient, Session, PredictionResult, TrainingRun, TrainingSample
+
+# ── Paths ────────────────────────────────────────────────────────────────────
+BASE_DIR   = os.path.dirname(__file__)
+MODEL_PATH = os.path.join(BASE_DIR, "models", "posture_model.keras")
+if not os.path.exists(MODEL_PATH):
+    MODEL_PATH = os.path.join(BASE_DIR, "models", "posture_model.h5")
+LABEL_MAP_PATH = os.path.join(BASE_DIR, "models", "label_map.json")
+if not os.path.exists(LABEL_MAP_PATH):
+    LABEL_MAP_PATH = os.path.join(BASE_DIR, "data", "label_map.json") # fallback
+
+app = Flask(__name__)
+app.config["MAX_CONTENT_LENGTH"] = 200 * 1024 * 1024  # 200 MB max upload
+app.config["SQLALCHEMY_DATABASE_URI"] = f"sqlite:///{os.path.join(BASE_DIR, 'posture_rehab.db')}"
+app.config["SQLALCHEMY_TRACK_MODIFICATIONS"] = False
+
+db.init_app(app)
+
+with app.app_context():
+    db.create_all()
+
+# ── Load model & label map ────────────────────────────────────────────────────
+print("Loading model...")
+try:
+    model = tf.keras.models.load_model(MODEL_PATH)
+    print("Model loaded.")
+except Exception as e:
+    print(f"Warning: Could not load model: {e}")
+    model = None
+
+try:
+    with open(LABEL_MAP_PATH) as f:
+        label_map = json.load(f)
+    CLASS_NAMES = [k for k, _ in sorted(label_map.items(), key=lambda x: x[1])]
+    NUM_CLASSES  = len(CLASS_NAMES)
+except Exception as e:
+    print(f"Warning: Could not load label map: {e}")
+    CLASS_NAMES = []
+    NUM_CLASSES = 0
+
+# ── MediaPipe setup ───────────────────────────────────────────────────────────
+from mediapipe.tasks import python as mp_python
+from mediapipe.tasks.python import vision
+
+mp_drawing = vision.drawing_utils
+mp_styles  = vision.drawing_styles
+POSE_CONNECTIONS = vision.PoseLandmarksConnections.POSE_LANDMARKS
+
+base_options = mp_python.BaseOptions(model_asset_path=os.path.join(BASE_DIR, "models", "pose_landmarker.task"))
+options = vision.PoseLandmarkerOptions(
+    base_options=base_options,
+    output_segmentation_masks=False)
+
+_pose_lock = threading.Lock()
+_pose_proc = vision.PoseLandmarker.create_from_options(options)
+
+SEQ_LEN     = 30
+FEATURE_DIM = 33 * 4
+IMG_SIZE    = (256, 256)
+
+# ── Sliding window buffer for live webcam ────────────────────────────────────
+frame_buffer: list[np.ndarray] = []
+
+def extract_landmarks_from_frame(frame_bgr: np.ndarray):
+    """Run MediaPipe on a single BGR frame. Returns (landmark_vec, annotated_frame)."""
+    img_rgb = cv2.cvtColor(cv2.resize(frame_bgr, IMG_SIZE), cv2.COLOR_BGR2RGB)
+    mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=img_rgb)
+    with _pose_lock:
+        results = _pose_proc.detect(mp_image)
+
+    # Draw skeleton on original frame
+    annotated = frame_bgr.copy()
+    detected  = False
+    vec = np.zeros(FEATURE_DIM, dtype=np.float32)
+
+    if results.pose_landmarks:
+        detected = True
+        lm  = results.pose_landmarks[0]
+        vec = np.array([[l.x, l.y, l.z, l.visibility] for l in lm],
+                       dtype=np.float32).flatten()
+        # Draw on original-size frame
+        orig_rgb = cv2.cvtColor(frame_bgr, cv2.COLOR_BGR2RGB)
+        
+        
+        mp_drawing.draw_landmarks(
+            orig_rgb,
+            lm,
+            POSE_CONNECTIONS,
+            landmark_drawing_spec=mp_styles.get_default_pose_landmarks_style(),
+        )
+        annotated = cv2.cvtColor(orig_rgb, cv2.COLOR_RGB2BGR)
+
+    return vec, annotated, detected
+
+def run_inference(sequence: np.ndarray):
+    """Run the LSTM model on a (SEQ_LEN, FEATURE_DIM) sequence."""
+    if model is None:
+        return {
+            "label": "Model Not Loaded",
+            "label_idx": 0,
+            "confidence": 0.0,
+            "is_correct": False,
+            "probs": [],
+            "class_names": CLASS_NAMES,
+        }
+        
+    inp = sequence[np.newaxis, ...]  # (1, 30, 132)
+    probs = model.predict(inp, verbose=0)[0]
+    pred_idx  = int(np.argmax(probs))
+    pred_name = CLASS_NAMES[pred_idx] if CLASS_NAMES else "Unknown"
+    confidence = float(probs[pred_idx])
+    is_correct = "Correct" in pred_name
+    return {
+        "label":      pred_name,
+        "label_idx":  pred_idx,
+        "confidence": confidence,
+        "is_correct": is_correct,
+        "probs":      [float(p) for p in probs],
+        "class_names": CLASS_NAMES,
+    }
+
+# ── Routes ────────────────────────────────────────────────────────────────────
+@app.route("/")
+def index():
+    return render_template("index.html", class_names=CLASS_NAMES)
+
+@app.route("/static/<path:filename>")
+def static_files(filename):
+    return send_from_directory(os.path.join(BASE_DIR, "static"), filename)
+
+@app.route("/models/<path:filename>")
+def model_files(filename):
+    return send_from_directory(os.path.join(BASE_DIR, "models"), filename)
+
+@app.route("/predict_frame", methods=["POST"])
+def predict_frame():
+    global frame_buffer
+
+    data = request.get_json(force=True)
+    img_b64 = data.get("frame", "")
+    if not img_b64:
+        return jsonify({"error": "No frame data"}), 400
+
+    img_bytes = base64.b64decode(img_b64.split(",")[-1])
+    nparr = np.frombuffer(img_bytes, np.uint8)
+    frame = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
+    if frame is None:
+        return jsonify({"error": "Invalid frame"}), 400
+
+    vec, annotated, detected = extract_landmarks_from_frame(frame)
+
+    frame_buffer.append(vec)
+    if len(frame_buffer) > SEQ_LEN:
+        frame_buffer.pop(0)
+
+    result = {"detected": detected, "buffer_size": len(frame_buffer)}
+
+    if len(frame_buffer) == SEQ_LEN:
+        seq = np.array(frame_buffer, dtype=np.float32)
+        result.update(run_inference(seq))
+
+    _, buf = cv2.imencode(".jpg", annotated, [cv2.IMWRITE_JPEG_QUALITY, 80])
+    result["annotated_frame"] = "data:image/jpeg;base64," + base64.b64encode(buf).decode()
+
+    return jsonify(result)
+
+@app.route("/predict_video", methods=["POST"])
+def predict_video():
+    if "video" not in request.files:
+        return jsonify({"error": "No video file"}), 400
+
+    video_file = request.files["video"]
+    tmp_path   = f"/tmp/posture_upload_{os.getpid()}.mp4"
+    video_file.save(tmp_path)
+
+    try:
+        cap = cv2.VideoCapture(tmp_path)
+        frames = []
+        while True:
+            ret, frame = cap.read()
+            if not ret:
+                break
+            frames.append(frame)
+        cap.release()
+
+        if len(frames) < 10:
+            return jsonify({"error": "Video too short (< 10 frames)"}), 400
+
+        indices  = np.linspace(0, len(frames) - 1, SEQ_LEN, dtype=int)
+        selected = [frames[i] for i in indices]
+
+        sequence       = []
+        annotated_b64s = []
+        detected_flags = []
+
+        for frame in selected:
+            vec, annotated, detected = extract_landmarks_from_frame(frame)
+            sequence.append(vec)
+            detected_flags.append(detected)
+            _, buf = cv2.imencode(".jpg", annotated, [cv2.IMWRITE_JPEG_QUALITY, 70])
+            annotated_b64s.append("data:image/jpeg;base64," + base64.b64encode(buf).decode())
+
+        seq    = np.array(sequence, dtype=np.float32)
+        result = run_inference(seq)
+        result["frame_count"]   = len(frames)
+        result["detected_rate"] = sum(detected_flags) / len(detected_flags)
+        result["frames"]        = annotated_b64s
+
+    finally:
+        if os.path.exists(tmp_path):
+            os.remove(tmp_path)
+
+    return jsonify(result)
+
+@app.route("/reset_buffer", methods=["POST"])
+def reset_buffer():
+    global frame_buffer
+    frame_buffer = []
+    return jsonify({"status": "buffer reset"})
+
+# ── API Routes (Database) ────────────────────────────────────────────────────
+@app.route("/api/gallery", methods=["GET"])
+def api_gallery():
+    gallery_dir = os.path.join(BASE_DIR, "static", "gallery")
+    if not os.path.exists(gallery_dir):
+        return jsonify({"classes": []})
+
+    gallery = []
+    for cls in sorted(os.listdir(gallery_dir)):
+        cls_dir = os.path.join(gallery_dir, cls)
+        if not os.path.isdir(cls_dir):
+            continue
+
+        images = []
+        for f in sorted(os.listdir(cls_dir)):
+            if not f.endswith(".jpg"):
+                continue
+            base     = os.path.splitext(f)[0]
+            img_url  = f"/static/gallery/{cls}/{f}"
+            meta_url = f"/api/gallery/meta/{cls}/{base}"
+
+            # Try to inline basic model confidence so the UI can render badges immediately
+            json_path = os.path.join(cls_dir, f"{base}.json")
+            inline = {}
+            if os.path.exists(json_path):
+                try:
+                    with open(json_path) as jf:
+                        d = json.load(jf)
+                    inline = d.get("model", {})
+                except Exception:
+                    pass
+
+            images.append({
+                "img_url":  img_url,
+                "meta_url": meta_url,
+                "name":     base,
+                "model":    inline,
+            })
+
+        gallery.append({"class_name": cls, "images": images})
+
+    return jsonify({"classes": gallery})
+
+
+@app.route("/api/gallery/meta/<path:class_name>/<base_name>", methods=["GET"])
+def api_gallery_meta(class_name, base_name):
+    json_path = os.path.join(BASE_DIR, "static", "gallery", class_name, f"{base_name}.json")
+    if not os.path.exists(json_path):
+        return jsonify({"error": "Metadata not found"}), 404
+    with open(json_path) as f:
+        return jsonify(json.load(f))
+
+
+@app.route("/api/patients", methods=["GET", "POST"])
+def api_patients():
+    if request.method == "POST":
+        data = request.json
+        p = Patient(name=data.get("name", "Anonymous"))
+        db.session.add(p)
+        db.session.commit()
+        return jsonify({"patient": p.to_dict()})
+    else:
+        patients = Patient.query.order_by(Patient.name).all()
+        return jsonify({"patients": [p.to_dict() for p in patients]})
+
+@app.route("/api/sessions", methods=["POST"])
+def start_session():
+    data = request.json
+    s = Session(
+        patient_id=data.get("patient_id"),
+        mode=data.get("mode", "webcam"),
+        exercise_type=data.get("exercise_type", "Unknown")
+    )
+    db.session.add(s)
+    db.session.commit()
+    return jsonify({"session": s.to_dict()})
+
+@app.route("/api/sessions/<int:session_id>", methods=["PUT"])
+def end_session(session_id):
+    s = Session.query.get_or_404(session_id)
+    data = request.json
+    s.ended_at = datetime.now(timezone.utc)
+    s.overall_label = data.get("overall_label")
+    s.overall_confidence = data.get("overall_confidence")
+    s.overall_is_correct = data.get("overall_is_correct")
+    db.session.commit()
+    return jsonify({"session": s.to_dict()})
+
+@app.route("/api/results", methods=["POST"])
+def save_result():
+    data = request.json
+    r = PredictionResult(
+        session_id=data["session_id"],
+        predicted_label=data["predicted_label"],
+        confidence=data["confidence"],
+        is_correct=data["is_correct"],
+        probabilities_json=data.get("probabilities_json", "{}")
+    )
+    db.session.add(r)
+    
+    s = Session.query.get(data["session_id"])
+    if s and s.exercise_type == "Unknown" and data["predicted_label"]:
+        s.exercise_type = data["predicted_label"].replace(" Correct", "").replace(" Incorrect", "")
+    
+    db.session.commit()
+    return jsonify({"status": "ok"})
+
+@app.route("/api/history", methods=["GET"])
+def get_history():
+    limit = request.args.get("limit", 20, type=int)
+    sessions = Session.query.order_by(Session.started_at.desc()).limit(limit).all()
+    return jsonify({"sessions": [s.to_dict() for s in sessions]})
+
+@app.route("/api/stats", methods=["GET"])
+def get_stats():
+    total_sessions = Session.query.count()
+    correct_sessions = Session.query.filter_by(overall_is_correct=True).count()
+    total_predictions = PredictionResult.query.count()
+    live_samples = TrainingSample.query.filter_by(source="live").count()
+    
+    correct_rate = 0.0
+    completed_sessions = Session.query.filter(Session.overall_is_correct != None).count()
+    if completed_sessions > 0:
+        correct_rate = correct_sessions / completed_sessions
+        
+    return jsonify({
+        "total_sessions": total_sessions,
+        "correct_rate": correct_rate,
+        "total_predictions": total_predictions,
+        "live_samples": live_samples
+    })
+
+# ── Retraining API ───────────────────────────────────────────────────────────
+retrain_thread = None
+
+@app.route("/api/collect_sample", methods=["POST"])
+def collect_sample():
+    global frame_buffer
+    if len(frame_buffer) < SEQ_LEN:
+        return jsonify({"error": "Buffer not full enough to collect sample."}), 400
+        
+    data = request.json
+    label = data.get("label") # 'Correct' or 'Incorrect'
+    
+    if not label:
+        return jsonify({"error": "Label must be provided."}), 400
+        
+    # Infer the exercise type from the last prediction if possible
+    exercise_type = "Unknown"
+    # Try to guess based on current prediction, or just let user define it later
+    # For now, we take the last predicted label's exercise part if available
+    
+    seq = np.array(frame_buffer, dtype=np.float32)
+    pred_res = run_inference(seq)
+    predicted_full_label = pred_res.get("label", "")
+    
+    if "Unknown" not in predicted_full_label and "Model Not Loaded" not in predicted_full_label:
+        exercise_type = predicted_full_label.replace(" Correct", "").replace(" Incorrect", "")
+    else:
+        # Fallback if model doesn't exist
+        return jsonify({"error": "Model needs to predict an exercise class first to know what this is."}), 400
+    
+    full_label = f"{exercise_type} {label}"
+    label_idx = CLASS_NAMES.index(full_label) if full_label in CLASS_NAMES else -1
+    
+    if label_idx == -1:
+        return jsonify({"error": f"Invalid label combination: {full_label}"}), 400
+
+    # Save to disk
+    samples_dir = os.path.join(BASE_DIR, "data", "live_samples")
+    os.makedirs(samples_dir, exist_ok=True)
+    filename = f"sample_{datetime.now().strftime('%Y%md_%H%M%S')}.npy"
+    filepath = os.path.join(samples_dir, filename)
+    np.save(filepath, seq)
+    
+    # Save to DB
+    ts = TrainingSample(
+        exercise_type=exercise_type,
+        label=full_label,
+        label_idx=label_idx,
+        landmarks_path=filepath,
+        source="live"
+    )
+    db.session.add(ts)
+    db.session.commit()
+    
+    total = TrainingSample.query.filter_by(source="live").count()
+    return jsonify({"status": "saved", "label": full_label, "total_live_samples": total})
+
+@app.route("/api/retrain", methods=["POST"])
+def api_retrain():
+    global retrain_thread
+    if retrain_thread and retrain_thread.is_alive():
+        return jsonify({"error": "Retraining is already in progress."}), 400
+        
+    def _run_retraining(app_ctx):
+        with app_ctx:
+            import train_model
+            run_id = train_model.start_retraining()
+            # Reload model globally
+            global model
+            try:
+                model = tf.keras.models.load_model(MODEL_PATH)
+                print("Reloaded retrained model.")
+            except Exception as e:
+                print(f"Error reloading model: {e}")
+                
+    ctx = app.app_context()
+    retrain_thread = threading.Thread(target=_run_retraining, args=(ctx,))
+    retrain_thread.start()
+    
+    return jsonify({"status": "started"})
+
+@app.route("/api/retrain/status", methods=["GET"])
+def api_retrain_status():
+    global retrain_thread
+    is_training = retrain_thread and retrain_thread.is_alive()
+    
+    last_run = TrainingRun.query.order_by(TrainingRun.started_at.desc()).first()
+    live_samples = TrainingSample.query.filter_by(source="live").count()
+    
+    # Check original dataset (X.npy length)
+    original_samples = 0
+    x_path = os.path.join(BASE_DIR, "data", "X.npy")
+    if os.path.exists(x_path):
+        try:
+            # We don't want to load it entirely into memory just to check length,
+            # but for a small dataset it's fine, or we can use np.load(..., mmap_mode='r')
+            X = np.load(x_path, mmap_mode='r')
+            original_samples = len(X)
+        except:
+            pass
+            
+    return jsonify({
+        "is_training": bool(is_training),
+        "live_samples": live_samples,
+        "original_samples": original_samples,
+        "last_run": last_run.to_dict() if last_run else None
+    })
+
+if __name__ == "__main__":
+    print(f"\n🚀 Posture Detection App running at http://localhost:5000\n")
+    app.run(host="0.0.0.0", port=5000, debug=False, threaded=True)
