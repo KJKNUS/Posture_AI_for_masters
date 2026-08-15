@@ -19,11 +19,7 @@ env/
 *.sqlite3
 
 # Training data and locally collected samples
-Blurred/
 Blurred2/
-data/X.npy
-data/y.npy
-data/live_samples/
 
 # Trained models and downloaded model assets
 models/*.keras
