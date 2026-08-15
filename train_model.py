@@ -20,8 +20,9 @@ from tensorflow import keras
 from datetime import datetime, timezone
 
 # ── Config ───────────────────────────────────────────────────────────────────
-DATA_DIR   = os.path.join(os.path.dirname(__file__), "data")
-MODEL_DIR  = os.path.join(os.path.dirname(__file__), "models")
+BASE_DIR   = os.path.abspath(os.path.dirname(__file__))
+DATA_DIR   = os.path.join(BASE_DIR, "data")
+MODEL_DIR  = os.path.join(BASE_DIR, "models")
 SEQ_LEN    = 30
 EPOCHS     = 500
 BATCH_SIZE = 32

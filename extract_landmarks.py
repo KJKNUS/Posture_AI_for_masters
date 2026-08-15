@@ -13,8 +13,9 @@ import mediapipe as mp
 from tqdm import tqdm
 
 # ── Config ──────────────────────────────────────────────────────────────────
-DATA_DIR   = os.path.join(os.path.dirname(__file__), "Blurred")
-OUT_DIR    = os.path.join(os.path.dirname(__file__), "data")
+BASE_DIR   = os.path.abspath(os.path.dirname(__file__))
+DATA_DIR   = os.path.join(BASE_DIR, "Blurred")
+OUT_DIR    = os.path.join(BASE_DIR, "data")
 SEQ_LEN    = 30          # frames per sample
 MIN_FRAMES = 10          # skip videos shorter than this
 IMG_SIZE   = (256, 256)  # resize for mediapipe
@@ -35,7 +36,7 @@ os.makedirs(OUT_DIR, exist_ok=True)
 from mediapipe.tasks import python as mp_python
 from mediapipe.tasks.python import vision
 
-base_options = mp_python.BaseOptions(model_asset_path=os.path.join(os.path.dirname(__file__), "models", "pose_landmarker.task"))
+base_options = mp_python.BaseOptions(model_asset_path=os.path.join(BASE_DIR, "models", "pose_landmarker.task"))
 options = vision.PoseLandmarkerOptions(
     base_options=base_options,
     output_segmentation_masks=False)

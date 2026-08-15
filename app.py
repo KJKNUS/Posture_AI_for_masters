@@ -18,7 +18,7 @@ from flask import Flask, render_template, request, jsonify, send_from_directory
 from database import db, Patient, Session, PredictionResult, TrainingRun, TrainingSample
 
 # ── Paths ────────────────────────────────────────────────────────────────────
-BASE_DIR   = os.path.dirname(__file__)
+BASE_DIR   = os.path.abspath(os.path.dirname(__file__))
 MODEL_PATH = os.path.join(BASE_DIR, "models", "posture_model.keras")
 if not os.path.exists(MODEL_PATH):
     MODEL_PATH = os.path.join(BASE_DIR, "models", "posture_model.h5")

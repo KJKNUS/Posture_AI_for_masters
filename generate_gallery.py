@@ -17,7 +17,7 @@ from mediapipe.tasks import python as mp_python
 from mediapipe.tasks.python import vision
 from tqdm import tqdm
 
-BASE_DIR   = os.path.dirname(__file__)
+BASE_DIR   = os.path.abspath(os.path.dirname(__file__))
 DATA_DIR   = os.path.join(BASE_DIR, "Blurred")
 OUT_DIR    = os.path.join(BASE_DIR, "static", "gallery")
 MODEL_PATH = os.path.join(BASE_DIR, "models", "pose_landmarker.task")
