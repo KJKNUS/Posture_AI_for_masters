@@ -163,9 +163,20 @@ async function saveResult(result) {
 // ── Webcam ───────────────────────────────────────────────────
 async function startWebcam() {
   try {
-    webcamStream = await navigator.mediaDevices.getUserMedia({
-      video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: 'user' }
-    });
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+      throw new Error('Camera API not supported or insecure origin. Please access via http://localhost:5000 or HTTPS.');
+    }
+
+    try {
+      webcamStream = await navigator.mediaDevices.getUserMedia({
+        video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: 'user' }
+      });
+    } catch (constraintErr) {
+      // Fallback for webcams that don't support custom constraints or facingMode
+      console.warn('Initial webcam constraint failed, falling back to basic video constraint:', constraintErr);
+      webcamStream = await navigator.mediaDevices.getUserMedia({ video: true });
+    }
+
     const video = document.getElementById('webcam-video');
     video.srcObject = webcamStream;
     await video.play();
@@ -187,7 +198,16 @@ async function startWebcam() {
     // Start sending frames
     webcamInterval = setInterval(sendFrame, SEND_INTERVAL_MS);
   } catch (e) {
-    showToast('Camera access denied: ' + e.message, 'error');
+    let errorMsg = e.message;
+    if (e.name === 'NotAllowedError' || e.name === 'PermissionDeniedError') {
+      errorMsg = 'Camera permission blocked. Please enable camera access in your browser address bar/settings.';
+    } else if (e.name === 'NotFoundError' || e.name === 'DevicesNotFoundError') {
+      errorMsg = 'No camera found. Please connect a webcam.';
+    } else if (e.name === 'NotReadableError' || e.name === 'TrackStartError') {
+      errorMsg = 'Camera is in use by another application or tab.';
+    }
+    showToast('Camera error: ' + errorMsg, 'error');
+    console.error('Webcam initialization error:', e);
   }
 }
 

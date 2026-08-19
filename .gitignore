@@ -19,7 +19,9 @@ env/
 *.sqlite3
 
 # Training data and locally collected samples
+Blurred/
 Blurred2/
+*.zip
 
 # Trained models and downloaded model assets
 models/*.keras
