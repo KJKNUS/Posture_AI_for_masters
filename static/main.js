@@ -304,6 +304,9 @@ function updatePrediction(data) {
   const exConfFill = document.getElementById('ex-conf-fill');
   const exConfPct = document.getElementById('ex-conf-pct');
   const feedbackEl = document.getElementById('coaching-feedback-text');
+  const validityCard = document.getElementById('validity-card');
+  const validityLabel = document.getElementById('validity-label');
+  const validityDetail = document.getElementById('validity-detail');
 
   const iconWait = document.getElementById('pred-icon-wait');
   const iconGood = document.getElementById('pred-icon-good');
@@ -312,29 +315,34 @@ function updatePrediction(data) {
   if (!card) return;
 
   // ── Stage 1: Exercise Detection UI ─────────────────────────────
+  const isValid = data.is_valid_exercise !== false;
+  const isUncertain = data.is_uncertain === true;
   if (data.detected_exercise) {
-    if (exNameEl) exNameEl.textContent = data.detected_exercise;
+    if (exNameEl) exNameEl.textContent = isValid ? data.detected_exercise : 'Unsupported movement';
     const exMatchPct = Math.round((data.exercise_confidence || 0) * 100);
     if (exConfPct) exConfPct.textContent = exMatchPct + '% Match';
     if (exConfFill) exConfFill.style.width = exMatchPct + '%';
     if (exSubEl) {
-      exSubEl.textContent = exMatchPct >= 50 ? 'AI identified exercise type' : 'Low confidence exercise match';
+      exSubEl.textContent = isValid ? 'AI identified exercise type' : 'Closest model match only — not validated';
     }
   }
+  if (validityCard) validityCard.setAttribute('data-state', isValid ? 'valid' : (isUncertain ? 'uncertain' : 'invalid'));
+  if (validityLabel) validityLabel.textContent = data.validity_status || (isValid ? 'Valid exercise match' : (isUncertain ? 'Uncertain' : 'Not valid / unsupported'));
+  if (validityDetail) validityDetail.textContent = data.validity_reason || '';
 
   // ── Stage 2: Posture Quality Gauge UI ─────────────────────────
   const isCorrect = data.is_correct;
-  const state = isCorrect ? 'correct' : 'incorrect';
+  const state = !isValid ? (isUncertain ? 'uncertain' : 'invalid') : (isCorrect ? 'correct' : 'incorrect');
   card.setAttribute('data-state', state);
 
   const postureScorePct = Math.round((data.posture_score !== undefined ? data.posture_score : data.confidence) * 100);
-  labelEl.textContent = data.posture_status ? `${data.posture_status} Posture` : data.label;
-  subEl.textContent = isCorrect ? '✓ Good posture alignment' : '✗ Posture needs correction';
+  labelEl.textContent = !isValid ? (isUncertain ? 'Uncertain' : 'Not valid / unsupported') : (data.posture_status ? `${data.posture_status} Posture` : data.label);
+  subEl.textContent = !isValid ? (isUncertain ? 'Movement recognized, but form cannot be judged reliably' : 'This movement is not a confirmed supported exercise') : (isCorrect ? '✓ Good posture alignment' : '✗ Posture needs correction');
 
   confWrap.style.display = 'flex';
-  confFill.style.width = postureScorePct + '%';
+  confFill.style.width = isValid ? postureScorePct + '%' : '0%';
   confFill.className = 'confidence-fill ' + state;
-  confPct.textContent = postureScorePct + '% Form Score';
+  confPct.textContent = isValid ? postureScorePct + '% Form Score' : (isUncertain ? 'Uncertain' : 'Not scored');
 
   // Coaching Advice
   if (feedbackEl && data.feedback) {
@@ -343,7 +351,7 @@ function updatePrediction(data) {
 
   // Icons
   iconWait?.classList.add('hidden');
-  if (isCorrect) {
+  if (isCorrect && isValid) {
     iconGood?.classList.remove('hidden');
     iconBad?.classList.add('hidden');
   } else {
@@ -436,7 +444,7 @@ function showUploadResult(data) {
   const vExConfPct = document.getElementById('v-ex-conf-pct');
 
   if (vExName && data.detected_exercise) {
-    vExName.textContent = data.detected_exercise;
+    vExName.textContent = data.is_valid_exercise === false ? 'Unsupported movement' : data.detected_exercise;
     const exMatchPct = Math.round((data.exercise_confidence || 0) * 100);
     if (vExConfPct) vExConfPct.textContent = exMatchPct + '% Match';
     if (vExConfFill) vExConfFill.style.width = exMatchPct + '%';
@@ -452,26 +460,35 @@ function showUploadResult(data) {
   const vIconBad = document.getElementById('v-icon-bad');
   const vCard = document.getElementById('verdict-card');
   const vFeedbackEl = document.getElementById('v-coaching-feedback-text');
+  const vValidityCard = document.getElementById('v-validity-card');
+  const vValidityLabel = document.getElementById('v-validity-label');
+  const vValidityDetail = document.getElementById('v-validity-detail');
+  const isValid = data.is_valid_exercise !== false;
+  const isUncertain = data.is_uncertain === true;
 
-  vLabel.textContent = data.posture_status ? `${data.posture_status} Posture` : data.label;
+  if (vValidityCard) vValidityCard.setAttribute('data-state', isValid ? 'valid' : (isUncertain ? 'uncertain' : 'invalid'));
+  if (vValidityLabel) vValidityLabel.textContent = data.validity_status || (isValid ? 'Valid exercise match' : (isUncertain ? 'Uncertain' : 'Not valid /unsupported'));
+  if (vValidityDetail) vValidityDetail.textContent = data.validity_reason || '';
+
+  vLabel.textContent = !isValid ? (isUncertain ? 'Uncertain' : 'Not valid / unsupported') : (data.posture_status ? `${data.posture_status} Posture` : data.label);
   const postureScorePct = Math.round((data.posture_score !== undefined ? data.posture_score : data.confidence) * 100);
-  vConfFill.style.width = postureScorePct + '%';
-  vConfPct.textContent = postureScorePct + '% Form Score';
+  vConfFill.style.width = isValid ? postureScorePct + '%' : '0%';
+  vConfPct.textContent = isValid ? postureScorePct + '% Form Score' : (isUncertain ? 'Uncertain' : 'Not scored');
 
   if (vFeedbackEl && data.feedback) {
     vFeedbackEl.textContent = data.feedback;
   }
 
-  if (data.is_correct) {
+  if (data.is_correct && isValid) {
     vCard.setAttribute('data-state', 'correct');
     vSub.textContent = `✓ Good posture — ${data.frame_count} frames analyzed`;
     vConfFill.className = 'confidence-fill correct';
     vIconGood?.classList.remove('hidden');
     vIconBad?.classList.add('hidden');
   } else {
-    vCard.setAttribute('data-state', 'incorrect');
-    vSub.textContent = `✗ Posture needs correction — ${data.frame_count} frames analyzed`;
-    vConfFill.className = 'confidence-fill incorrect';
+    vCard.setAttribute('data-state', isValid ? 'incorrect' : (isUncertain ? 'uncertain' : 'invalid'));
+    vSub.textContent = isValid ? `✗ Posture needs correction — ${data.frame_count} frames analyzed` : (isUncertain ? `Movement recognized, but form cannot be judged reliably — ${data.frame_count} frames analyzed` : `This movement is not a confirmed supported exercise — ${data.frame_count} frames analyzed`);
+    vConfFill.className = 'confidence-fill ' + (isValid ? 'incorrect' : (isUncertain ? 'uncertain' : 'invalid'));
     vIconGood?.classList.add('hidden');
     vIconBad?.classList.remove('hidden');
   }

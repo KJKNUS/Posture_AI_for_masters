@@ -145,6 +145,63 @@ SEQ_LEN     = 30
 FEATURE_DIM = 33 * 4
 IMG_SIZE    = (256, 256)
 
+# A softmax classifier always selects one of its trained classes.  These
+# thresholds avoid presenting a weak or ambiguous match as a valid exercise.
+MIN_CLASS_CONFIDENCE = 0.55
+MIN_EXERCISE_CONFIDENCE = 0.70
+MIN_CLASS_MARGIN = 0.12
+
+
+def movement_matches_exercise(sequence: np.ndarray, exercise: str) -> tuple[bool, str]:
+    """Validate that the landmark motion resembles the detected exercise.
+
+    The classifier is closed-set, so this independent motion check prevents a
+    confident class label from validating an unrelated/static movement.
+    """
+    landmarks = sequence.reshape(-1, 33, 4)
+    visible = landmarks[:, :, 3] >= 0.35
+
+    def mean_joint(indices: tuple[int, ...]) -> np.ndarray | None:
+        values = []
+        for frame, frame_visible in zip(landmarks, visible):
+            available = [frame[index, :2] for index in indices if frame_visible[index]]
+            if available:
+                values.append(np.mean(available, axis=0))
+        return np.array(values) if len(values) >= SEQ_LEN // 2 else None
+
+    shoulders = mean_joint((11, 12))
+    hips = mean_joint((23, 24))
+    knees = mean_joint((25, 26))
+    ankles = mean_joint((27, 28))
+    wrists = mean_joint((15, 16))
+
+    if exercise == "Arm Raise":
+        if shoulders is None or wrists is None:
+            return False, "Arms and shoulders are not visible enough to validate an arm raise."
+        raised_above_shoulders = np.min(wrists[:, 1]) < np.mean(shoulders[:, 1]) - 0.05
+        wrist_travel = np.ptp(wrists[:, 1]) >= 0.08
+        if raised_above_shoulders and wrist_travel:
+            return True, "Arm-raise motion pattern detected."
+        return False, "No clear arm-raise motion was detected; raise the arms above shoulder level."
+
+    if exercise == "Knee Extension":
+        if knees is None or ankles is None:
+            return False, "Knees and ankles are not visible enough to validate a knee extension."
+        ankle_travel = np.max(np.linalg.norm(ankles - ankles[0], axis=1)) >= 0.06
+        if ankle_travel:
+            return True, "Knee-extension leg motion detected."
+        return False, "No clear knee-extension motion was detected; keep the knees and ankles visible."
+
+    if exercise == "Sit To Stand":
+        if hips is None or knees is None:
+            return False, "Hips and knees are not visible enough to validate sit-to-stand."
+        hip_vertical_travel = np.ptp(hips[:, 1]) >= 0.07
+        if hip_vertical_travel:
+            return True, "Sit-to-stand hip movement detected."
+        return False, "No clear sit-to-stand motion was detected; complete a full standing movement."
+
+    return False, "The detected movement is not one of the supported exercises."
+
 # ── Sliding window buffer for live webcam ────────────────────────────────────
 frame_buffer: list[np.ndarray] = []
 
@@ -213,7 +270,10 @@ def run_inference(sequence: np.ndarray):
             "posture_score": 0.0,
             "posture_status": "Unknown",
             "feedback": "Model is not loaded.",
-            "exercise_breakdown": []
+            "exercise_breakdown": [],
+            "is_valid_exercise": False,
+            "validity_status": "Not valid / unavailable",
+            "validity_reason": "The posture model is not loaded.",
         }
         
     inp = sequence[np.newaxis, ...]  # (1, 30, 132)
@@ -221,6 +281,8 @@ def run_inference(sequence: np.ndarray):
     pred_idx  = int(np.argmax(probs))
     pred_name = CLASS_NAMES[pred_idx] if CLASS_NAMES else "Unknown"
     confidence = float(probs[pred_idx])
+    sorted_probs = np.sort(probs)
+    class_margin = float(sorted_probs[-1] - sorted_probs[-2]) if len(sorted_probs) > 1 else confidence
 
     # ── Stage 1: Exercise Detection Aggregation ─────────────────────────────
     exercise_groups = {}
@@ -232,6 +294,26 @@ def run_inference(sequence: np.ndarray):
     # Identify top detected exercise
     detected_exercise = max(exercise_groups.keys(), key=lambda k: exercise_groups[k]) if exercise_groups else "Unknown"
     exercise_confidence = float(exercise_groups.get(detected_exercise, 0.0))
+
+    has_confident_match = (
+        confidence >= MIN_CLASS_CONFIDENCE
+        and exercise_confidence >= MIN_EXERCISE_CONFIDENCE
+        and class_margin >= MIN_CLASS_MARGIN
+    )
+    motion_matches, motion_reason = movement_matches_exercise(sequence, detected_exercise)
+    is_valid_exercise = has_confident_match and motion_matches
+    if is_valid_exercise:
+        validity_status = "Valid exercise match"
+        validity_reason = "Movement matches a supported exercise with sufficient confidence."
+    elif not motion_matches:
+        validity_status = "Not valid / unsupported"
+        validity_reason = motion_reason
+    else:
+        validity_status = "Uncertain"
+        validity_reason = (
+            "The movement resembles a supported exercise, but the model cannot reliably judge its form. "
+            "Try again with your full body visible and complete one clear repetition."
+        )
 
     # ── Stage 2: Posture Quality Gauge ──────────────────────────────────────
     correct_idx = CLASS_NAMES.index(f"{detected_exercise} Correct") if f"{detected_exercise} Correct" in CLASS_NAMES else -1
@@ -246,11 +328,13 @@ def run_inference(sequence: np.ndarray):
     else:
         posture_score = 0.5
 
-    is_correct = prob_correct >= prob_incorrect
+    is_correct = is_valid_exercise and prob_correct >= prob_incorrect
     posture_status = "Correct" if is_correct else "Incorrect"
+    if not is_valid_exercise:
+        posture_status = "Uncertain" if motion_matches else "Not valid"
 
     # Feedback guidance
-    feedback = get_coaching_feedback(detected_exercise, is_correct)
+    feedback = validity_reason if not is_valid_exercise else get_coaching_feedback(detected_exercise, is_correct)
 
     # Exercise Breakdown
     exercise_breakdown = [
@@ -271,6 +355,10 @@ def run_inference(sequence: np.ndarray):
         "posture_status":      posture_status,
         "feedback":            feedback,
         "exercise_breakdown":  exercise_breakdown,
+        "is_valid_exercise":   is_valid_exercise,
+        "is_uncertain":        motion_matches and not is_valid_exercise,
+        "validity_status":     validity_status,
+        "validity_reason":     validity_reason,
     }
 
 # ── Routes ────────────────────────────────────────────────────────────────────
