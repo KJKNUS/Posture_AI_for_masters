@@ -65,15 +65,15 @@ def build_augmented_dataset(X, y, factor=2):
 def build_model(seq_len: int, feature_dim: int, num_classes: int):
     inputs = keras.Input(shape=(seq_len, feature_dim), name="pose_sequence")
 
-    x = keras.layers.Bidirectional(128, return_sequences=True, kernel_regularizer=keras.regularizers.l2(0.01),name="lstm_1")(inputs)
+    x = keras.layers.Bidirectional(keras.layers.LSTM(128, return_sequences=True, kernel_regularizer=keras.regularizers.l2(0.01)), name="lstm_1")(inputs)
     x = keras.layers.BatchNormalization()(x)
     x = keras.layers.Dropout(0.35)(x)
 
-    x = keras.layers.Bidirectional(64, return_sequences=True, kernel_regularizer=keras.regularizers.l2(0.01),name="lstm_2")(x)
+    x = keras.layers.Bidirectional(keras.layers.LSTM(64, return_sequences=True, kernel_regularizer=keras.regularizers.l2(0.01)), name="lstm_2")(x)
     x = keras.layers.BatchNormalization()(x)
     x = keras.layers.Dropout(0.35)(x)
 
-    x = keras.layers.Bidirectional(32, kernel_regularizer=keras.regularizers.l2(0.01),name="lstm_3")(x)
+    x = keras.layers.Bidirectional(keras.layers.LSTM(32, kernel_regularizer=keras.regularizers.l2(0.01)), name="lstm_3")(x)
     x = keras.layers.BatchNormalization()(x)
     x = keras.layers.Dropout(0.3)(x)
 

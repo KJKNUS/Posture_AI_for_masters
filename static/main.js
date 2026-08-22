@@ -299,24 +299,47 @@ function updatePrediction(data) {
   const confPct = document.getElementById('conf-pct');
   const confWrap = document.getElementById('conf-bar-wrap');
 
+  const exNameEl = document.getElementById('detected-ex-name');
+  const exSubEl = document.getElementById('detected-ex-subtext');
+  const exConfFill = document.getElementById('ex-conf-fill');
+  const exConfPct = document.getElementById('ex-conf-pct');
+  const feedbackEl = document.getElementById('coaching-feedback-text');
+
   const iconWait = document.getElementById('pred-icon-wait');
   const iconGood = document.getElementById('pred-icon-good');
   const iconBad = document.getElementById('pred-icon-bad');
 
   if (!card) return;
 
+  // ── Stage 1: Exercise Detection UI ─────────────────────────────
+  if (data.detected_exercise) {
+    if (exNameEl) exNameEl.textContent = data.detected_exercise;
+    const exMatchPct = Math.round((data.exercise_confidence || 0) * 100);
+    if (exConfPct) exConfPct.textContent = exMatchPct + '% Match';
+    if (exConfFill) exConfFill.style.width = exMatchPct + '%';
+    if (exSubEl) {
+      exSubEl.textContent = exMatchPct >= 50 ? 'AI identified exercise type' : 'Low confidence exercise match';
+    }
+  }
+
+  // ── Stage 2: Posture Quality Gauge UI ─────────────────────────
   const isCorrect = data.is_correct;
   const state = isCorrect ? 'correct' : 'incorrect';
   card.setAttribute('data-state', state);
 
-  labelEl.textContent = data.label;
-  subEl.textContent = isCorrect ? '✓ Good posture detected' : '✗ Posture needs correction';
+  const postureScorePct = Math.round((data.posture_score !== undefined ? data.posture_score : data.confidence) * 100);
+  labelEl.textContent = data.posture_status ? `${data.posture_status} Posture` : data.label;
+  subEl.textContent = isCorrect ? '✓ Good posture alignment' : '✗ Posture needs correction';
 
   confWrap.style.display = 'flex';
-  const pct = Math.round(data.confidence * 100);
-  confFill.style.width = pct + '%';
+  confFill.style.width = postureScorePct + '%';
   confFill.className = 'confidence-fill ' + state;
-  confPct.textContent = pct + '%';
+  confPct.textContent = postureScorePct + '% Form Score';
+
+  // Coaching Advice
+  if (feedbackEl && data.feedback) {
+    feedbackEl.textContent = data.feedback;
+  }
 
   // Icons
   iconWait?.classList.add('hidden');
@@ -328,7 +351,7 @@ function updatePrediction(data) {
     iconBad?.classList.remove('hidden');
   }
 
-  // Probabilities
+  // Probabilities & Breakdown
   if (data.probs && data.class_names) {
     data.class_names.forEach((name, i) => {
       const bar = document.getElementById('prob-bar-' + i);
@@ -336,7 +359,7 @@ function updatePrediction(data) {
       if (bar) {
         const p = Math.round(data.probs[i] * 100);
         bar.style.width = p + '%';
-        bar.className = 'prob-bar-fill ' + (name.includes('Correct') ? 'is-correct' : 'is-incorrect');
+        bar.className = 'prob-bar-fill ' + (name.includes('Correct') && !name.includes('Incorrect') ? 'is-correct' : 'is-incorrect');
         if (pctEl) pctEl.textContent = p + '%';
       }
     });
@@ -406,7 +429,21 @@ function showUploadResult(data) {
   const panel = document.getElementById('upload-result');
   panel.style.display = 'flex';
 
-  // Verdict
+  // Stage 1 Exercise
+  const vExName = document.getElementById('v-ex-name');
+  const vExSub = document.getElementById('v-ex-subtext');
+  const vExConfFill = document.getElementById('v-ex-conf-fill');
+  const vExConfPct = document.getElementById('v-ex-conf-pct');
+
+  if (vExName && data.detected_exercise) {
+    vExName.textContent = data.detected_exercise;
+    const exMatchPct = Math.round((data.exercise_confidence || 0) * 100);
+    if (vExConfPct) vExConfPct.textContent = exMatchPct + '% Match';
+    if (vExConfFill) vExConfFill.style.width = exMatchPct + '%';
+    if (vExSub) vExSub.textContent = `Identified with ${exMatchPct}% model confidence`;
+  }
+
+  // Stage 2 Verdict
   const vLabel = document.getElementById('v-label');
   const vSub = document.getElementById('v-sublabel');
   const vConfFill = document.getElementById('v-conf-fill');
@@ -414,11 +451,16 @@ function showUploadResult(data) {
   const vIconGood = document.getElementById('v-icon-good');
   const vIconBad = document.getElementById('v-icon-bad');
   const vCard = document.getElementById('verdict-card');
+  const vFeedbackEl = document.getElementById('v-coaching-feedback-text');
 
-  vLabel.textContent = data.label;
-  const pct = Math.round(data.confidence * 100);
-  vConfFill.style.width = pct + '%';
-  vConfPct.textContent = pct + '%';
+  vLabel.textContent = data.posture_status ? `${data.posture_status} Posture` : data.label;
+  const postureScorePct = Math.round((data.posture_score !== undefined ? data.posture_score : data.confidence) * 100);
+  vConfFill.style.width = postureScorePct + '%';
+  vConfPct.textContent = postureScorePct + '% Form Score';
+
+  if (vFeedbackEl && data.feedback) {
+    vFeedbackEl.textContent = data.feedback;
+  }
 
   if (data.is_correct) {
     vCard.setAttribute('data-state', 'correct');
@@ -440,7 +482,7 @@ function showUploadResult(data) {
   if (data.class_names && data.probs) {
     data.class_names.forEach((name, i) => {
       const p = Math.round(data.probs[i] * 100);
-      const cls = name.includes('Correct') ? 'is-correct' : 'is-incorrect';
+      const cls = name.includes('Correct') && !name.includes('Incorrect') ? 'is-correct' : 'is-incorrect';
       probsList.innerHTML += `
         <div class="prob-row">
           <span class="prob-name">${name}</span>

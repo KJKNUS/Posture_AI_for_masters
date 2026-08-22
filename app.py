@@ -19,6 +19,76 @@ from database import db, Patient, Session, PredictionResult, TrainingRun, Traini
 
 # ── Paths ────────────────────────────────────────────────────────────────────
 BASE_DIR   = os.path.abspath(os.path.dirname(__file__))
+
+def ensure_setup():
+    import sys
+    import subprocess
+    import shutil
+    import urllib.request
+
+    print("==========================================")
+    print("         PostureAI Startup Setup          ")
+    print("==========================================")
+
+    # 1. Ensure required directories exist
+    os.makedirs(os.path.join(BASE_DIR, "models"), exist_ok=True)
+    os.makedirs(os.path.join(BASE_DIR, "data"), exist_ok=True)
+    os.makedirs(os.path.join(BASE_DIR, "static", "gallery"), exist_ok=True)
+
+    # 2. Copy label map if data/label_map.json exists but models/label_map.json is missing
+    src_label = os.path.join(BASE_DIR, "data", "label_map.json")
+    dst_label = os.path.join(BASE_DIR, "models", "label_map.json")
+    if os.path.exists(src_label) and not os.path.exists(dst_label):
+        print("📋 Copying label map to models directory...")
+        shutil.copy(src_label, dst_label)
+
+    # 3. Download MediaPipe pose landmarker model if missing
+    task_path = os.path.join(BASE_DIR, "models", "pose_landmarker.task")
+    if not os.path.exists(task_path):
+        print("🌐 Downloading MediaPipe pose landmarker model...")
+        url = "https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/latest/pose_landmarker_lite.task"
+        try:
+            urllib.request.urlretrieve(url, task_path)
+            print("✅ MediaPipe model downloaded.")
+        except Exception as e:
+            print(f"❌ Error downloading MediaPipe model: {e}")
+            sys.exit(1)
+
+    # 4. Check landmarks dataset / raw video extraction
+    x_path = os.path.join(BASE_DIR, "data", "X.npy")
+    blurred_dir = os.path.join(BASE_DIR, "Blurred")
+    if not os.path.exists(x_path):
+        if os.path.exists(blurred_dir) and os.path.isdir(blurred_dir):
+            print("📊 Extracting MediaPipe landmarks from Blurred video dataset...")
+            try:
+                subprocess.run([sys.executable, os.path.join(BASE_DIR, "extract_landmarks.py")], check=True)
+                print("✅ Landmark extraction complete.")
+            except Exception as e:
+                print(f"❌ Error during landmark extraction: {e}")
+                sys.exit(1)
+        else:
+            print("⚠️ Warning: data/X.npy and Blurred/ folder not found. Cannot extract landmarks.")
+
+    # 5. Train initial model if missing
+    model_path_keras = os.path.join(BASE_DIR, "models", "posture_model.keras")
+    model_path_h5 = os.path.join(BASE_DIR, "models", "posture_model.h5")
+    if not os.path.exists(model_path_keras) and not os.path.exists(model_path_h5):
+        if os.path.exists(x_path):
+            print("🧠 Training initial posture classification model...")
+            try:
+                subprocess.run([sys.executable, os.path.join(BASE_DIR, "train_model.py")], check=True)
+                print("✅ Initial model training complete.")
+            except Exception as e:
+                print(f"❌ Error during model training: {e}")
+                sys.exit(1)
+        else:
+            print("⚠️ Cannot train initial model without data/X.npy.")
+
+    print("==========================================")
+
+# Run the setup checks
+ensure_setup()
+
 MODEL_PATH = os.path.join(BASE_DIR, "models", "posture_model.keras")
 if not os.path.exists(MODEL_PATH):
     MODEL_PATH = os.path.join(BASE_DIR, "models", "posture_model.h5")
@@ -109,8 +179,27 @@ def extract_landmarks_from_frame(frame_bgr: np.ndarray):
 
     return vec, annotated, detected
 
+def get_coaching_feedback(exercise: str, is_correct: bool) -> str:
+    """Generate dynamic exercise coaching advice based on exercise and form quality."""
+    ex_lower = exercise.lower()
+    if "arm raise" in ex_lower:
+        return ("Great arm raise execution! Shoulders and posture remain well-aligned."
+                if is_correct else
+                "Check arm elevation height and maintain a steady shoulder position without shrugging.")
+    elif "knee extension" in ex_lower:
+        return ("Great knee extension stability! Full leg extension achieved smoothly."
+                if is_correct else
+                "Focus on controlled leg movement — ensure knee extends fully without jerking hips.")
+    elif "sit to stand" in ex_lower:
+        return ("Good sit-to-stand posture! Balanced weight distribution and straight back."
+                if is_correct else
+                "Ensure core remains engaged and keep knees tracking over toes when standing up.")
+    return ("Good movement posture and alignment."
+            if is_correct else
+            "Form deviation detected. Maintain controlled motion and steady posture.")
+
 def run_inference(sequence: np.ndarray):
-    """Run the LSTM model on a (SEQ_LEN, FEATURE_DIM) sequence."""
+    """Run the LSTM model on a (SEQ_LEN, FEATURE_DIM) sequence with two-stage exercise detection & form gauging."""
     if model is None:
         return {
             "label": "Model Not Loaded",
@@ -119,6 +208,12 @@ def run_inference(sequence: np.ndarray):
             "is_correct": False,
             "probs": [],
             "class_names": CLASS_NAMES,
+            "detected_exercise": "Unknown",
+            "exercise_confidence": 0.0,
+            "posture_score": 0.0,
+            "posture_status": "Unknown",
+            "feedback": "Model is not loaded.",
+            "exercise_breakdown": []
         }
         
     inp = sequence[np.newaxis, ...]  # (1, 30, 132)
@@ -126,14 +221,56 @@ def run_inference(sequence: np.ndarray):
     pred_idx  = int(np.argmax(probs))
     pred_name = CLASS_NAMES[pred_idx] if CLASS_NAMES else "Unknown"
     confidence = float(probs[pred_idx])
-    is_correct = "Correct" in pred_name
+
+    # ── Stage 1: Exercise Detection Aggregation ─────────────────────────────
+    exercise_groups = {}
+    for idx, name in enumerate(CLASS_NAMES):
+        p = float(probs[idx])
+        base_name = name.replace(" Correct", "").replace(" Incorrect", "").strip()
+        exercise_groups[base_name] = exercise_groups.get(base_name, 0.0) + p
+
+    # Identify top detected exercise
+    detected_exercise = max(exercise_groups.keys(), key=lambda k: exercise_groups[k]) if exercise_groups else "Unknown"
+    exercise_confidence = float(exercise_groups.get(detected_exercise, 0.0))
+
+    # ── Stage 2: Posture Quality Gauge ──────────────────────────────────────
+    correct_idx = CLASS_NAMES.index(f"{detected_exercise} Correct") if f"{detected_exercise} Correct" in CLASS_NAMES else -1
+    incorrect_idx = CLASS_NAMES.index(f"{detected_exercise} Incorrect") if f"{detected_exercise} Incorrect" in CLASS_NAMES else -1
+
+    prob_correct = float(probs[correct_idx]) if correct_idx != -1 else 0.0
+    prob_incorrect = float(probs[incorrect_idx]) if incorrect_idx != -1 else 0.0
+
+    total_ex_prob = prob_correct + prob_incorrect
+    if total_ex_prob > 0:
+        posture_score = prob_correct / total_ex_prob
+    else:
+        posture_score = 0.5
+
+    is_correct = prob_correct >= prob_incorrect
+    posture_status = "Correct" if is_correct else "Incorrect"
+
+    # Feedback guidance
+    feedback = get_coaching_feedback(detected_exercise, is_correct)
+
+    # Exercise Breakdown
+    exercise_breakdown = [
+        {"name": k, "confidence": float(v)}
+        for k, v in sorted(exercise_groups.items(), key=lambda x: x[1], reverse=True)
+    ]
+
     return {
-        "label":      pred_name,
-        "label_idx":  pred_idx,
-        "confidence": confidence,
-        "is_correct": is_correct,
-        "probs":      [float(p) for p in probs],
-        "class_names": CLASS_NAMES,
+        "label":               pred_name,
+        "label_idx":           pred_idx,
+        "confidence":          confidence,
+        "is_correct":          is_correct,
+        "probs":               [float(p) for p in probs],
+        "class_names":         CLASS_NAMES,
+        "detected_exercise":   detected_exercise,
+        "exercise_confidence": exercise_confidence,
+        "posture_score":       float(posture_score),
+        "posture_status":      posture_status,
+        "feedback":            feedback,
+        "exercise_breakdown":  exercise_breakdown,
     }
 
 # ── Routes ────────────────────────────────────────────────────────────────────
@@ -328,7 +465,7 @@ def save_result():
     data = request.json
     r = PredictionResult(
         session_id=data["session_id"],
-        predicted_label=data["predicted_label"],
+        predicted_label=data.get("predicted_label") or data.get("label", "Unknown"),
         confidence=data["confidence"],
         is_correct=data["is_correct"],
         probabilities_json=data.get("probabilities_json", "{}")
@@ -336,8 +473,11 @@ def save_result():
     db.session.add(r)
     
     s = Session.query.get(data["session_id"])
-    if s and s.exercise_type == "Unknown" and data["predicted_label"]:
-        s.exercise_type = data["predicted_label"].replace(" Correct", "").replace(" Incorrect", "")
+    if s and s.exercise_type == "Unknown":
+        if data.get("detected_exercise"):
+            s.exercise_type = data["detected_exercise"]
+        elif data.get("predicted_label"):
+            s.exercise_type = data["predicted_label"].replace(" Correct", "").replace(" Incorrect", "")
     
     db.session.commit()
     return jsonify({"status": "ok"})

@@ -130,26 +130,59 @@
         <!-- Result Panel -->
         <div class="result-panel">
 
-          <!-- Prediction Badge -->
-          <div id="pred-card" class="pred-card glass-card" data-state="waiting">
-            <div class="pred-icon">
-              <svg id="pred-icon-wait" width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
-              <svg id="pred-icon-good" class="hidden" width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
-              <svg id="pred-icon-bad" class="hidden" width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>
+          <!-- STAGE 1: Exercise Detection Card -->
+          <div id="exercise-card" class="exercise-card glass-card">
+            <div class="stage-tag">STAGE 1: EXERCISE DETECTION</div>
+            <div class="ex-detection-header">
+              <div class="ex-title-wrap">
+                <span class="ex-icon">🏋️</span>
+                <div>
+                  <div class="ex-name" id="detected-ex-name">Collecting frames…</div>
+                  <div class="ex-subtext" id="detected-ex-subtext">AI is monitoring body movements</div>
+                </div>
+              </div>
             </div>
-            <div class="pred-label" id="pred-label">Collecting frames…</div>
-            <div class="pred-sublabel" id="pred-sublabel">Stand in frame to begin</div>
+            <div class="confidence-bar-wrap" id="ex-conf-bar-wrap">
+              <div class="confidence-bar">
+                <div class="exercise-bar-fill" id="ex-conf-fill" style="width:0%"></div>
+              </div>
+              <span class="conf-pct" id="ex-conf-pct">0%</span>
+            </div>
+          </div>
+
+          <!-- STAGE 2: Posture Quality Gauge -->
+          <div id="pred-card" class="pred-card glass-card" data-state="waiting">
+            <div class="stage-tag">STAGE 2: POSTURE QUALITY GAUGE</div>
+            <div class="pred-main-content">
+              <div class="pred-icon">
+                <svg id="pred-icon-wait" width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/></svg>
+                <svg id="pred-icon-good" class="hidden" width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+                <svg id="pred-icon-bad" class="hidden" width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>
+              </div>
+              <div>
+                <div class="pred-label" id="pred-label">Awaiting posture data</div>
+                <div class="pred-sublabel" id="pred-sublabel">Stand in frame to begin</div>
+              </div>
+            </div>
             <div class="confidence-bar-wrap" id="conf-bar-wrap" style="display:none">
               <div class="confidence-bar">
                 <div class="confidence-fill" id="conf-fill"></div>
               </div>
-              <span class="conf-pct" id="conf-pct">0%</span>
+              <span class="conf-pct" id="conf-pct">0% Form Score</span>
+            </div>
+          </div>
+
+          <!-- Live Coaching Feedback -->
+          <div id="coaching-card" class="coaching-card glass-card">
+            <div class="coaching-title">💡 Live Form Feedback</div>
+            <div class="coaching-text" id="coaching-feedback-text">
+              Position yourself in front of the camera and perform your exercise smoothly.
             </div>
           </div>
 
           <!-- Class probabilities -->
           <div class="probs-card glass-card" id="probs-card">
-            <div class="probs-title">Class Probabilities</div>
+            <div class="probs-title">Exercise Detection & Form Breakdown</div>
             <div id="probs-list" class="probs-list">
               {% for name in class_names %}
               <div class="prob-row" id="prob-row-{{ loop.index0 }}">
@@ -165,12 +198,11 @@
 
           <!-- Tips -->
           <div class="tips-card glass-card">
-            <div class="tips-title">💡 Tips for better results</div>
+            <div class="tips-title">💡 Tips for optimal AI detection</div>
             <ul class="tips-list">
-              <li>Ensure your full body is in frame</li>
-              <li>Use good lighting (avoid backlight)</li>
-              <li>Keep background simple if possible</li>
-              <li>Perform the exercise at a steady pace</li>
+              <li>Ensure your full body is visible in the frame</li>
+              <li>Use good lighting and clear contrast with background</li>
+              <li>Perform reps continuously at a steady speed</li>
             </ul>
           </div>
         </div>
@@ -181,7 +213,7 @@
     <section id="tab-upload" class="tab-content">
       <div class="page-title">
         <h1>Video Upload Analysis</h1>
-        <p>Upload a recorded exercise video to analyze the posture quality.</p>
+        <p>Upload a recorded exercise video to analyze exercise recognition and posture quality.</p>
       </div>
 
       <div class="upload-layout">
@@ -214,25 +246,56 @@
         <!-- Upload Results -->
         <div id="upload-result" class="upload-result-panel" style="display:none">
 
-          <!-- Main verdict -->
-          <div id="verdict-card" class="pred-card glass-card">
-            <div class="pred-icon">
-              <svg id="v-icon-good" class="hidden" width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
-              <svg id="v-icon-bad" class="hidden" width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>
+          <!-- STAGE 1: Upload Exercise Card -->
+          <div id="v-exercise-card" class="exercise-card glass-card">
+            <div class="stage-tag">STAGE 1: EXERCISE DETECTED</div>
+            <div class="ex-detection-header">
+              <div class="ex-title-wrap">
+                <span class="ex-icon">🎯</span>
+                <div>
+                  <div class="ex-name" id="v-ex-name">—</div>
+                  <div class="ex-subtext" id="v-ex-subtext">Automated exercise classification</div>
+                </div>
+              </div>
             </div>
-            <div class="pred-label" id="v-label">—</div>
-            <div class="pred-sublabel" id="v-sublabel">—</div>
+            <div class="confidence-bar-wrap">
+              <div class="confidence-bar">
+                <div class="exercise-bar-fill" id="v-ex-conf-fill" style="width:0%"></div>
+              </div>
+              <span class="conf-pct" id="v-ex-conf-pct">0%</span>
+            </div>
+          </div>
+
+          <!-- STAGE 2: Upload Posture Verdict -->
+          <div id="verdict-card" class="pred-card glass-card">
+            <div class="stage-tag">STAGE 2: POSTURE GAUGE</div>
+            <div class="pred-main-content">
+              <div class="pred-icon">
+                <svg id="v-icon-good" class="hidden" width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/></svg>
+                <svg id="v-icon-bad" class="hidden" width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/><line x1="9" y1="9" x2="15" y2="15"/></svg>
+              </div>
+              <div>
+                <div class="pred-label" id="v-label">—</div>
+                <div class="pred-sublabel" id="v-sublabel">—</div>
+              </div>
+            </div>
             <div class="confidence-bar-wrap">
               <div class="confidence-bar">
                 <div class="confidence-fill" id="v-conf-fill"></div>
               </div>
-              <span class="conf-pct" id="v-conf-pct">0%</span>
+              <span class="conf-pct" id="v-conf-pct">0% Form Score</span>
             </div>
+          </div>
+
+          <!-- Upload Feedback -->
+          <div id="v-coaching-card" class="coaching-card glass-card">
+            <div class="coaching-title">💡 Video Form Feedback</div>
+            <div class="coaching-text" id="v-coaching-feedback-text">—</div>
           </div>
 
           <!-- Upload class probs -->
           <div class="probs-card glass-card">
-            <div class="probs-title">Class Probabilities</div>
+            <div class="probs-title">Detection & Form Breakdown</div>
             <div id="v-probs-list" class="probs-list"></div>
           </div>
 

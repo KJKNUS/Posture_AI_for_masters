@@ -294,6 +294,21 @@ a { color: inherit; text-decoration: none; }
 .pred-label { font-size: 1.15rem; font-weight: 700; margin-bottom: .2rem; }
 .pred-sublabel { font-size: .82rem; color: var(--text-secondary); margin-bottom: .75rem; }
 
+/* Two-stage exercise/form result cards */
+.stage-tag { font-size: .68rem; font-weight: 700; letter-spacing: .08em; color: var(--text-muted); margin-bottom: .75rem; }
+.exercise-card { padding: 1.1rem 1.25rem; }
+.ex-detection-header { display: flex; align-items: center; margin-bottom: .8rem; }
+.ex-title-wrap { display: flex; align-items: center; gap: .65rem; }
+.ex-icon { font-size: 1.4rem; }
+.ex-name { font-size: 1rem; font-weight: 700; }
+.ex-subtext, .coaching-text { font-size: .82rem; color: var(--text-secondary); }
+.exercise-bar-fill { height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--accent-start), var(--accent-end)); transition: width .4s; }
+.pred-main-content { display: flex; align-items: center; gap: .85rem; text-align: left; width: 100%; }
+.pred-main-content .pred-icon { margin-bottom: 0; flex: 0 0 auto; }
+.pred-main-content .pred-label, .pred-main-content .pred-sublabel { margin-bottom: .15rem; }
+.coaching-card { padding: 1rem 1.25rem; }
+.coaching-title { font-size: .85rem; font-weight: 600; color: var(--text-secondary); margin-bottom: .4rem; }
+
 .confidence-bar-wrap { width: 100%; display: flex; align-items: center; gap: .6rem; }
 .confidence-bar { flex: 1; height: 6px; background: rgba(255,255,255,.06); border-radius: 999px; overflow: hidden; }
 .confidence-fill { height: 100%; border-radius: 999px; transition: width .4s, background .4s; }
@@ -637,5 +652,4 @@ a { color: inherit; text-decoration: none; }
 .joint-bar-wrap { height: 4px; background: rgba(255,255,255,.05); border-radius: 999px; overflow: hidden; }
 .joint-bar-fill { height: 100%; border-radius: 999px; transition: width .4s; }
 .joint-pct { font-size: .65rem; font-weight: 600; text-align: right; }
-
 
